@@ -5,12 +5,18 @@ import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import studentRoutes from "./src/routes/studentRoutes.js";
+import authRoutes from "./src/routes/authRoutes.js";
+import requireAuth from "./src/middleware/auth.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 if (!process.env.MONGODB_URI) {
   console.error("MONGODB_URI is missing. Add it to backend/.env");
+  process.exit(1);
+}
+if (!process.env.JWT_SECRET) {
+  console.error("JWT_SECRET is missing. Add it to backend/.env");
   process.exit(1);
 }
 
@@ -36,7 +42,8 @@ app.get("/", (_req, res) => {
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", database: mongoose.connection.readyState === 1 ? "connected" : "disconnected" });
 });
-app.use("/api/students", studentRoutes);
+app.use("/api/auth", authRoutes);
+app.use("/api/students", requireAuth, studentRoutes);
 
 app.use((req, res) => res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` }));
 app.use((err, _req, res, _next) => {
