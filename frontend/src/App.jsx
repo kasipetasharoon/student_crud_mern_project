@@ -1,9 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
-import api from "./api.js";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import api, { TOKEN_KEY } from "./api.js";
+import AuthPage from "./components/AuthPage.jsx";
 
 const emptyForm = { name: "", email: "", course: "", year: "1", phone: "" };
 
 export default function App() {
+  const [user, setUser] = useState(null);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authNotice, setAuthNotice] = useState("");
+
   const [students, setStudents] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
@@ -13,23 +18,69 @@ export default function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  async function loadStudents(term = search) {
+  const clearSession = useCallback((message = "") => {
+    localStorage.removeItem(TOKEN_KEY);
+    setUser(null);
+    setStudents([]);
+    setForm(emptyForm);
+    setEditingId(null);
+    setSearch("");
+    setError("");
+    setNotice("");
+    setAuthNotice(message);
+  }, []);
+
+  useEffect(() => {
+    async function verifySession() {
+      const token = localStorage.getItem(TOKEN_KEY);
+      if (!token) {
+        setAuthChecking(false);
+        return;
+      }
+      try {
+        const { data } = await api.get("/auth/me");
+        setUser(data.user);
+      } catch {
+        clearSession("Your session has expired. Please log in again.");
+      } finally {
+        setAuthChecking(false);
+      }
+    }
+    verifySession();
+  }, [clearSession]);
+
+  function handleAuth(token, authUser) {
+    localStorage.setItem(TOKEN_KEY, token);
+    setAuthNotice("");
+    setUser(authUser);
+  }
+
+  function handleLogout() {
+    clearSession("You have been logged out.");
+  }
+
+  const loadStudents = useCallback(async (term = search) => {
     try {
       setLoading(true);
       setError("");
       const { data } = await api.get("/students", { params: term ? { search: term } : {} });
       setStudents(data);
     } catch (err) {
+      if (err.response?.status === 401) {
+        clearSession("Your session has expired. Please log in again.");
+        return;
+      }
       setError(err.response?.data?.message || "Unable to load students. Check the API URL and backend.");
-    } finally { setLoading(false); }
-  }
-
-  useEffect(() => { loadStudents(""); }, []);
+    } finally {
+      setLoading(false);
+    }
+  }, [search, clearSession]);
 
   useEffect(() => {
+    if (!user) return;
     const timer = setTimeout(() => loadStudents(search), 300);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [user, search, loadStudents]);
 
   const total = useMemo(() => students.length, [students]);
 
@@ -68,6 +119,10 @@ export default function App() {
       resetForm();
       await loadStudents(search);
     } catch (err) {
+      if (err.response?.status === 401) {
+        clearSession("Your session has expired. Please log in again.");
+        return;
+      }
       setError(err.response?.data?.message || "Unable to save student.");
     } finally { setSaving(false); }
   }
@@ -81,8 +136,24 @@ export default function App() {
       await loadStudents(search);
       if (editingId === student._id) resetForm();
     } catch (err) {
+      if (err.response?.status === 401) {
+        clearSession("Your session has expired. Please log in again.");
+        return;
+      }
       setError(err.response?.data?.message || "Unable to delete student.");
     }
+  }
+
+  if (authChecking) {
+    return (
+      <main className="auth-page">
+        <p className="empty">Checking session...</p>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return <AuthPage onAuth={handleAuth} initialNotice={authNotice} />;
   }
 
   return (
@@ -90,7 +161,16 @@ export default function App() {
       <header className="hero">
         <div><p className="eyebrow">MERN STACK • CRUD PROJECT</p><h1>Student Management</h1>
           <p className="subtitle">Create, view, update and delete student records.</p></div>
-        <div className="total"><strong>{total}</strong><span>Students shown</span></div>
+        <div className="hero-side">
+          <div className="user-chip">
+            <div>
+              <strong>{user.name}</strong>
+              <span>{user.email}</span>
+            </div>
+            <button className="button secondary small" type="button" onClick={handleLogout}>Logout</button>
+          </div>
+          <div className="total"><strong>{total}</strong><span>Students shown</span></div>
+        </div>
       </header>
 
       {error && <div className="alert error" role="alert">{error}</div>}
